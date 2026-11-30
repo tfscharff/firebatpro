@@ -54,7 +54,10 @@ function Start-ShortcutWatchers {
             if (Test-Path $shortcutPath) {
                 $shell = New-Object -ComObject WScript.Shell
                 $lnk = $shell.CreateShortcut($shortcutPath)
-                if ($lnk.IconLocation -notlike "*firebatpro*") {
+                # Correct only when the icon is the configured path; a stale firebatpro path is repaired.
+                $currentIcon = ($lnk.IconLocation -replace ',\s*-?\d+\s*$', '').Trim().Trim('"')
+                $wantedIcon = ($data.IconPath -replace ',\s*-?\d+\s*$', '').Trim().Trim('"')
+                if ($currentIcon -ine $wantedIcon) {
                     $lnk.TargetPath = $data.FirefoxExe
                     $lnk.Arguments = "-P `"$($data.ProfileName)`" --no-remote"
                     $lnk.IconLocation = "$($data.IconPath),0"
