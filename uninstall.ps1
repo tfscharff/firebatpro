@@ -49,14 +49,23 @@ if (Test-Path $vbsPath) {
 # Step 4: Restore Firefox shortcuts
 Write-Host "Restoring Firefox shortcuts..." -ForegroundColor Yellow
 Initialize-Shortcuts
-$restored = Reset-AllShortcuts -ShortcutLocations $config.ShortcutLocations `
+$resetResult = Reset-AllShortcuts -ShortcutLocations $config.ShortcutLocations `
     -FirefoxExe $config.FirefoxExe -FirefoxDir $config.FirefoxDir
 
-if ($restored -eq 0) {
+if ($resetResult.Restored -eq 0 -and @($resetResult.Failed).Count -eq 0) {
     Write-Host "  No Firefox shortcuts found." -ForegroundColor Gray
-} else {
-    Write-Host "  Restored $restored shortcut(s)." -ForegroundColor Green
-    Write-Log "Restored $restored shortcut(s)"
+} elseif ($resetResult.Restored -gt 0) {
+    Write-Host "  Restored $($resetResult.Restored) shortcut(s)." -ForegroundColor Green
+    Write-Log "Restored $($resetResult.Restored) shortcut(s)"
+}
+foreach ($failure in $resetResult.Failed) {
+    Write-Log "Could not restore shortcut $($failure.Path): $($failure.Reason)" -Level ERROR
+    Write-Host "  Could not restore: $($failure.Path)" -ForegroundColor Red
+    if ($failure.NeedsAdmin) {
+        Write-Host "    Needs administrator rights. Re-run from an elevated prompt." -ForegroundColor Red
+    } else {
+        Write-Host "    $($failure.Reason)" -ForegroundColor Red
+    }
 }
 
 Write-Host ""

@@ -12,7 +12,8 @@
     "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Firefox.lnk",
     "%ProgramData%\\Microsoft\\Windows\\Start Menu\\Programs\\Firefox.lnk",
     "%USERPROFILE%\\Desktop\\Mozilla Firefox.lnk",
-    "%PUBLIC%\\Desktop\\Mozilla Firefox.lnk"
+    "%PUBLIC%\\Desktop\\Mozilla Firefox.lnk",
+    "%APPDATA%\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar\\Firefox.lnk"
   ],
   "watcher": {
     "debounceMs": 500
