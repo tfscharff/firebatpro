@@ -130,6 +130,58 @@ Describe "Shortcuts Module" {
             $lnk.SaveCount | Should -Be 0
         }
 
+        It "Treats a firebatpro icon at an old folder as not configured when given the current icon path" {
+            $path = New-PlaceholderShortcut "StaleTest.lnk"
+            $script:FakeShell.CreateShortcut($path).IconLocation = "C:\Old\firebatpro\firebatpro.ico,0"
+
+            Test-IsFirebatShortcut -ShortcutPath $path -IconPath "C:\New\firebatpro\firebatpro.ico" | Should -Be $false
+            Test-IsFirebatShortcut -ShortcutPath $path | Should -Be $true
+        }
+
+        It "Compares the icon path case-insensitively and ignores the index" {
+            $path = New-PlaceholderShortcut "CaseTest.lnk"
+            $script:FakeShell.CreateShortcut($path).IconLocation = "c:\new\FIREBATPRO\firebatpro.ico,0"
+
+            Test-IsFirebatShortcut -ShortcutPath $path -IconPath "C:\New\firebatpro\firebatpro.ico" | Should -Be $true
+        }
+
+        It "Reports Current, Stale, Default and Missing icon states" {
+            $cur = New-PlaceholderShortcut "StCur.lnk"
+            $stale = New-PlaceholderShortcut "StStale.lnk"
+            $def = New-PlaceholderShortcut "StDef.lnk"
+            $script:FakeShell.CreateShortcut($cur).IconLocation = "C:\New\firebatpro\firebatpro.ico,0"
+            $script:FakeShell.CreateShortcut($stale).IconLocation = "C:\Old\firebatpro\firebatpro.ico,0"
+            $script:FakeShell.CreateShortcut($def).IconLocation = "C:\FF\firefox.exe,0"
+            $ico = "C:\New\firebatpro\firebatpro.ico"
+
+            Get-ShortcutIconState -ShortcutPath $cur -IconPath $ico | Should -Be "Current"
+            Get-ShortcutIconState -ShortcutPath $stale -IconPath $ico | Should -Be "Stale"
+            Get-ShortcutIconState -ShortcutPath $def -IconPath $ico | Should -Be "Default"
+            Get-ShortcutIconState -ShortcutPath (Join-Path $TestDrive "nope.lnk") -IconPath $ico | Should -Be "Missing"
+        }
+
+        It "Re-applies the icon to a shortcut whose icon path is stale" {
+            $path = New-PlaceholderShortcut "Repair.lnk"
+            $lnk = $script:FakeShell.CreateShortcut($path)
+            $lnk.IconLocation = "C:\Old\firebatpro\firebatpro.ico,0"
+
+            $result = Set-FirebatShortcut -ShortcutPath $path -FirefoxExe "C:\FF\firefox.exe" `
+                -FirefoxDir "C:\FF" -ProfileName "work" -IconPath "C:\New\firebatpro\firebatpro.ico"
+
+            $result | Should -Be $true
+            $lnk.IconLocation | Should -Be "C:\New\firebatpro\firebatpro.ico,0"
+            $lnk.SaveCount | Should -Be 1
+        }
+
+        It "Restores a shortcut that carries a stale firebatpro icon to the Firefox icon" {
+            $path = New-PlaceholderShortcut "RestoreStale.lnk"
+            $lnk = $script:FakeShell.CreateShortcut($path)
+            $lnk.IconLocation = "C:\Old\firebatpro\firebatpro.ico,0"
+
+            Reset-FirefoxShortcut -ShortcutPath $path -FirefoxExe "C:\FF\firefox.exe" -FirefoxDir "C:\FF" | Should -Be $true
+            $lnk.IconLocation | Should -Be "C:\FF\firefox.exe,0"
+        }
+
         It "Resets a shortcut to plain Firefox and saves" {
             $path = New-PlaceholderShortcut "Reset.lnk"
             $lnk = $script:FakeShell.CreateShortcut($path)

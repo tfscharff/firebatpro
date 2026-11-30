@@ -72,11 +72,21 @@ if ($Status) {
     Initialize-Shortcuts
     foreach ($path in $config.ShortcutLocations) {
         if (Test-Path $path) {
-            $isFirebat = Test-IsFirebatShortcut $path
-            $status = if ($isFirebat) { "Firebat" } else { "Default" }
-            $color = if ($isFirebat) { "Green" } else { "Gray" }
+            # Not named $status: variable names are case-insensitive, so that would assign to the
+            # [switch]$Status parameter and fail converting the string to SwitchParameter.
+            $iconState = Get-ShortcutIconState -ShortcutPath $path -IconPath $config.IconPath
+            $label = switch ($iconState) {
+                "Current" { "Firebat" }
+                "Stale"   { "Stale icon path (re-run install.ps1 to repair)" }
+                default   { "Default" }
+            }
+            $color = switch ($iconState) {
+                "Current" { "Green" }
+                "Stale"   { "Red" }
+                default   { "Gray" }
+            }
             Write-Host "  $path : " -NoNewline
-            Write-Host $status -ForegroundColor $color
+            Write-Host $label -ForegroundColor $color
         }
     }
 

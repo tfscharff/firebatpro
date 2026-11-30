@@ -13,16 +13,52 @@ function Get-ShellObject {
     return $script:Shell
 }
 
-function Test-IsFirebatShortcut {
-    param([string]$ShortcutPath)
+function Get-IconFilePath {
+    # Path part of an IconLocation such as "C:\x\firebatpro.ico,0" (drops the ",index" and quotes).
+    param([string]$IconLocation)
+
+    if (-not $IconLocation) { return "" }
+    return ($IconLocation -replace ',\s*-?\d+\s*$', '').Trim().Trim('"')
+}
+
+function Get-ShortcutIconState {
+    # Missing: no such shortcut. Current: icon is $IconPath. Stale: a firebatpro icon at another
+    # path (for example the folder before it moved). Default: anything else.
+    param(
+        [string]$ShortcutPath,
+        [string]$IconPath
+    )
 
     if (-not (Test-Path $ShortcutPath)) {
-        return $false
+        return "Missing"
     }
 
     $shell = Get-ShellObject
     $lnk = $shell.CreateShortcut($ShortcutPath)
-    return $lnk.IconLocation -like "*firebatpro*"
+    $current = Get-IconFilePath $lnk.IconLocation
+
+    if ($IconPath -and $current -ieq (Get-IconFilePath $IconPath)) {
+        return "Current"
+    }
+    if ($current -like "*firebatpro*") {
+        return "Stale"
+    }
+    return "Default"
+}
+
+function Test-IsFirebatShortcut {
+    # Without -IconPath: true for a shortcut carrying any firebatpro icon (used to find what to restore).
+    # With -IconPath: true only when the icon is exactly that path, so a stale path counts as not done.
+    param(
+        [string]$ShortcutPath,
+        [string]$IconPath
+    )
+
+    $state = Get-ShortcutIconState -ShortcutPath $ShortcutPath -IconPath $IconPath
+    if ($IconPath) {
+        return $state -eq "Current"
+    }
+    return $state -eq "Current" -or $state -eq "Stale"
 }
 
 function Set-FirebatShortcut {
@@ -39,7 +75,7 @@ function Set-FirebatShortcut {
     }
 
     # Skip if already configured
-    if (Test-IsFirebatShortcut $ShortcutPath) {
+    if (Test-IsFirebatShortcut -ShortcutPath $ShortcutPath -IconPath $IconPath) {
         return $false
     }
 
@@ -110,4 +146,4 @@ function Reset-AllShortcuts {
     return $restored
 }
 
-Export-ModuleMember -Function Initialize-Shortcuts, Test-IsFirebatShortcut, Set-FirebatShortcut, Reset-FirefoxShortcut, Update-AllShortcuts, Reset-AllShortcuts
+Export-ModuleMember -Function Initialize-Shortcuts, Get-ShortcutIconState, Test-IsFirebatShortcut, Set-FirebatShortcut, Reset-FirefoxShortcut, Update-AllShortcuts, Reset-AllShortcuts
