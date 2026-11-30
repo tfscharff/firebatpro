@@ -10,7 +10,7 @@ param(
 )
 
 # Single source of truth for the tool version (Semantic Versioning 2.0.0, https://semver.org/).
-$Script:FirebatProVersion = '1.0.1'
+$Script:FirebatProVersion = '1.0.2'
 
 $ErrorActionPreference = "Stop"
 
