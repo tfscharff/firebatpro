@@ -77,7 +77,16 @@ Describe "Shortcuts Module" {
                 -FirefoxExe "C:\test.exe" -FirefoxDir "C:\test" `
                 -ProfileName "test" -IconPath "C:\test.ico"
 
-            $result | Should -Be 0
+            $result.Updated | Should -Be 0
+            $result.Missing | Should -Be 2
+            @($result.Failed).Count | Should -Be 0
+        }
+    }
+
+    Context "Test-ShortcutNeedsElevation" {
+        It "Flags all-users locations and not per-user ones" {
+            Test-ShortcutNeedsElevation (Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\Firefox.lnk") | Should -Be $true
+            Test-ShortcutNeedsElevation "C:\Users\someone\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Firefox.lnk" | Should -Be $false
         }
     }
 
@@ -208,9 +217,50 @@ Describe "Shortcuts Module" {
                 -FirefoxExe "C:\FF\firefox.exe" -FirefoxDir "C:\FF" `
                 -ProfileName "work" -IconPath "C:\tools\firebatpro.ico"
 
-            $result | Should -Be 1
+            $result.Updated | Should -Be 1
+            $result.AlreadyCorrect | Should -Be 1
+            $result.Missing | Should -Be 1
+            @($result.Failed).Count | Should -Be 0
             $script:FakeShell.CreateShortcut($new).SaveCount | Should -Be 1
             $script:FakeShell.CreateShortcut($done).SaveCount | Should -Be 0
+        }
+
+        It "Update-AllShortcuts carries on past a shortcut whose Save throws and returns the failure" {
+            $first = New-PlaceholderShortcut "FailFirst.lnk"
+            $bad = New-PlaceholderShortcut "FailBad.lnk"
+            $last = New-PlaceholderShortcut "FailLast.lnk"
+            $script:FakeShell.CreateShortcut($bad) | Add-Member -MemberType ScriptMethod -Name Save -Force -Value {
+                throw "Unable to save shortcut"
+            }
+
+            $result = Update-AllShortcuts -ShortcutLocations @($first, $bad, $last) `
+                -FirefoxExe "C:\FF\firefox.exe" -FirefoxDir "C:\FF" `
+                -ProfileName "work" -IconPath "C:\tools\firebatpro.ico"
+
+            $result.Updated | Should -Be 2
+            @($result.Failed).Count | Should -Be 1
+            $result.Failed[0].Path | Should -Be $bad
+            $result.Failed[0].Reason | Should -Match "Unable to save"
+            $result.Failed[0].NeedsAdmin | Should -Be $true
+            $script:FakeShell.CreateShortcut($first).SaveCount | Should -Be 1
+            $script:FakeShell.CreateShortcut($last).SaveCount | Should -Be 1
+        }
+
+        It "Reset-AllShortcuts carries on past a shortcut whose Save throws and returns the failure" {
+            $a = New-PlaceholderShortcut "RFailA.lnk"
+            $bad = New-PlaceholderShortcut "RFailBad.lnk"
+            $c = New-PlaceholderShortcut "RFailC.lnk"
+            $script:FakeShell.CreateShortcut($bad) | Add-Member -MemberType ScriptMethod -Name Save -Force -Value {
+                throw "Unable to save shortcut"
+            }
+
+            $result = Reset-AllShortcuts -ShortcutLocations @($a, $bad, $c) `
+                -FirefoxExe "C:\FF\firefox.exe" -FirefoxDir "C:\FF"
+
+            $result.Restored | Should -Be 2
+            @($result.Failed).Count | Should -Be 1
+            $result.Failed[0].Path | Should -Be $bad
+            $script:FakeShell.CreateShortcut($c).SaveCount | Should -Be 1
         }
 
         It "Reset-AllShortcuts counts every existing shortcut" {
@@ -221,7 +271,7 @@ Describe "Shortcuts Module" {
             $result = Reset-AllShortcuts -ShortcutLocations @($a, $missing, $b) `
                 -FirefoxExe "C:\FF\firefox.exe" -FirefoxDir "C:\FF"
 
-            $result | Should -Be 2
+            $result.Restored | Should -Be 2
             $script:FakeShell.CreateShortcut($a).IconLocation | Should -Be "C:\FF\firefox.exe,0"
             $script:FakeShell.CreateShortcut($b).IconLocation | Should -Be "C:\FF\firefox.exe,0"
         }

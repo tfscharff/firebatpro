@@ -112,7 +112,45 @@ function Reset-FirefoxShortcut {
     return $true
 }
 
+function Test-IsElevated {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+    return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function Test-ShortcutNeedsElevation {
+    # True when the path is in an all-users location (ProgramData, Public, Program Files, Windows),
+    # which only an administrator can write. Decided by path prefix; never opens the file.
+    param([string]$ShortcutPath)
+
+    if (-not $ShortcutPath) { return $false }
+    foreach ($name in 'ProgramData', 'PUBLIC', 'ProgramFiles', 'ProgramW6432', 'SystemRoot') {
+        $root = [Environment]::GetEnvironmentVariable($name)
+        if (-not $root) { continue }
+        $root = $root.TrimEnd('\') + '\'
+        if ($ShortcutPath.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function New-ShortcutFailure {
+    param([string]$ShortcutPath, $ErrorRecord)
+
+    $reason = "$($ErrorRecord.Exception.Message)".Trim()
+    $needsAdmin = (Test-ShortcutNeedsElevation $ShortcutPath) -or
+        ($reason -match 'unable to save|access.*denied|0x80070005|0x80070020')
+    return [pscustomobject]@{
+        Path = $ShortcutPath
+        Reason = $reason
+        NeedsAdmin = [bool]$needsAdmin
+    }
+}
+
 function Update-AllShortcuts {
+    # Applies the icon to every shortcut, carrying on past any that cannot be saved.
+    # Returns Updated, AlreadyCorrect, Missing (counts) and Failed (objects with Path, Reason, NeedsAdmin).
     param(
         [string[]]$ShortcutLocations,
         [string]$FirefoxExe,
@@ -122,15 +160,32 @@ function Update-AllShortcuts {
     )
 
     $updated = 0
+    $alreadyCorrect = 0
+    $missing = 0
+    $failed = @()
     foreach ($path in $ShortcutLocations) {
-        if (Set-FirebatShortcut -ShortcutPath $path -FirefoxExe $FirefoxExe -FirefoxDir $FirefoxDir -ProfileName $ProfileName -IconPath $IconPath) {
-            $updated++
+        try {
+            $iconState = Get-ShortcutIconState -ShortcutPath $path -IconPath $IconPath
+            if ($iconState -eq "Missing") { $missing++; continue }
+            if ($iconState -eq "Current") { $alreadyCorrect++; continue }
+            if (Set-FirebatShortcut -ShortcutPath $path -FirefoxExe $FirefoxExe -FirefoxDir $FirefoxDir -ProfileName $ProfileName -IconPath $IconPath) {
+                $updated++
+            }
+        } catch {
+            $failed += New-ShortcutFailure -ShortcutPath $path -ErrorRecord $_
         }
     }
-    return $updated
+    return [pscustomobject]@{
+        Updated = $updated
+        AlreadyCorrect = $alreadyCorrect
+        Missing = $missing
+        Failed = @($failed)
+    }
 }
 
 function Reset-AllShortcuts {
+    # Restores every shortcut, carrying on past any that cannot be saved.
+    # Returns Restored (count) and Failed (objects with Path, Reason, NeedsAdmin).
     param(
         [string[]]$ShortcutLocations,
         [string]$FirefoxExe,
@@ -138,12 +193,20 @@ function Reset-AllShortcuts {
     )
 
     $restored = 0
+    $failed = @()
     foreach ($path in $ShortcutLocations) {
-        if (Reset-FirefoxShortcut -ShortcutPath $path -FirefoxExe $FirefoxExe -FirefoxDir $FirefoxDir) {
-            $restored++
+        try {
+            if (Reset-FirefoxShortcut -ShortcutPath $path -FirefoxExe $FirefoxExe -FirefoxDir $FirefoxDir) {
+                $restored++
+            }
+        } catch {
+            $failed += New-ShortcutFailure -ShortcutPath $path -ErrorRecord $_
         }
     }
-    return $restored
+    return [pscustomobject]@{
+        Restored = $restored
+        Failed = @($failed)
+    }
 }
 
-Export-ModuleMember -Function Initialize-Shortcuts, Get-ShortcutIconState, Test-IsFirebatShortcut, Set-FirebatShortcut, Reset-FirefoxShortcut, Update-AllShortcuts, Reset-AllShortcuts
+Export-ModuleMember -Function Initialize-Shortcuts, Get-ShortcutIconState, Test-IsFirebatShortcut, Set-FirebatShortcut, Reset-FirefoxShortcut, Update-AllShortcuts, Reset-AllShortcuts, Test-ShortcutNeedsElevation, Test-IsElevated

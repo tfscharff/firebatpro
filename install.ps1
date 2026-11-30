@@ -86,7 +86,11 @@ if ($Status) {
                 default   { "Gray" }
             }
             Write-Host "  $path : " -NoNewline
-            Write-Host $label -ForegroundColor $color
+            Write-Host $label -ForegroundColor $color -NoNewline
+            if ($iconState -ne "Current" -and (Test-ShortcutNeedsElevation $path) -and -not (Test-IsElevated)) {
+                Write-Host " (all-users shortcut: needs an elevated run to change)" -ForegroundColor Yellow -NoNewline
+            }
+            Write-Host ""
         }
     }
 
@@ -154,23 +158,13 @@ Write-Host ""
 Write-Host "Step 1: Modifying Firefox shortcuts..." -ForegroundColor Yellow
 Initialize-Shortcuts
 
-$updated = 0
-foreach ($path in $config.ShortcutLocations) {
-    if (Test-Path $path) {
-        Write-Host "  Updating: $path"
-        if (Set-FirebatShortcut -ShortcutPath $path -FirefoxExe $config.FirefoxExe `
-            -FirefoxDir $config.FirefoxDir -ProfileName $config.ProfileName `
-            -IconPath $config.IconPath) {
-            $updated++
-        }
-    }
-}
+$shortcutResult = Update-AllShortcuts -ShortcutLocations $config.ShortcutLocations `
+    -FirefoxExe $config.FirefoxExe -FirefoxDir $config.FirefoxDir `
+    -ProfileName $config.ProfileName -IconPath $config.IconPath
 
-if ($updated -eq 0) {
-    Write-Host "  No Firefox shortcuts found (or already configured)." -ForegroundColor Yellow
-} else {
-    Write-Host "  Updated $updated shortcut(s)." -ForegroundColor Green
-    Write-Log "Updated $updated shortcut(s)"
+Write-Log "Shortcuts: $($shortcutResult.Updated) updated, $($shortcutResult.AlreadyCorrect) already correct, $(@($shortcutResult.Failed).Count) failed"
+foreach ($failure in $shortcutResult.Failed) {
+    Write-Log "Could not save shortcut $($failure.Path): $($failure.Reason)" -Level ERROR
 }
 
 # Step 2: Install watcher for persistence
@@ -210,7 +204,36 @@ objShell.Run "powershell.exe -ExecutionPolicy Bypass -WindowStyle Hidden -File "
 }
 
 Write-Host ""
-Write-Host "Installation complete!" -ForegroundColor Green
+Write-Host "Shortcut summary" -ForegroundColor Yellow
+Write-Host "  Updated:         $($shortcutResult.Updated)"
+Write-Host "  Already correct: $($shortcutResult.AlreadyCorrect)"
+Write-Host "  Could not save:  $(@($shortcutResult.Failed).Count)"
+$needAdmin = $false
+foreach ($failure in $shortcutResult.Failed) {
+    if ($failure.NeedsAdmin) {
+        $needAdmin = $true
+        Write-Host "    $($failure.Path)" -ForegroundColor Red
+        Write-Host "      Needs administrator rights to change this all-users shortcut. ($($failure.Reason))" -ForegroundColor Red
+    } else {
+        Write-Host "    $($failure.Path)" -ForegroundColor Red
+        Write-Host "      $($failure.Reason)" -ForegroundColor Red
+    }
+}
+if ($needAdmin) {
+    Write-Host ""
+    Write-Host "  To fix those, re-run install from an elevated prompt (you will see a UAC prompt):" -ForegroundColor Yellow
+    Write-Host "  Start-Process pwsh -Verb RunAs -ArgumentList '-NoProfile -File ""$scriptPath""'"
+}
+if ($shortcutResult.Updated -eq 0 -and $shortcutResult.AlreadyCorrect -eq 0 -and @($shortcutResult.Failed).Count -eq 0) {
+    Write-Host "  No Firefox shortcuts found." -ForegroundColor Yellow
+}
+
+Write-Host ""
+if (@($shortcutResult.Failed).Count -gt 0) {
+    Write-Host "Installation finished with warnings." -ForegroundColor Yellow
+} else {
+    Write-Host "Installation complete!" -ForegroundColor Green
+}
 Write-Host ""
 Write-Host "Next steps:"
 Write-Host "  1. Search 'Firefox' in Start Menu - should show bat icon"

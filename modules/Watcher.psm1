@@ -47,23 +47,33 @@ function Start-ShortcutWatchers {
         $eventData = $script:WatcherConfig.Clone()
 
         $handler = {
-            Start-Sleep -Milliseconds $Event.MessageData.DebounceMs
             $shortcutPath = $Event.SourceEventArgs.FullPath
-            $data = $Event.MessageData
+            # A failure (for example Save on an all-users shortcut without administrator rights)
+            # is logged and swallowed so it never stops the watcher or later events.
+            try {
+                Start-Sleep -Milliseconds $Event.MessageData.DebounceMs
+                $data = $Event.MessageData
 
-            if (Test-Path $shortcutPath) {
-                $shell = New-Object -ComObject WScript.Shell
-                $lnk = $shell.CreateShortcut($shortcutPath)
-                # Correct only when the icon is the configured path; a stale firebatpro path is repaired.
-                $currentIcon = ($lnk.IconLocation -replace ',\s*-?\d+\s*$', '').Trim().Trim('"')
-                $wantedIcon = ($data.IconPath -replace ',\s*-?\d+\s*$', '').Trim().Trim('"')
-                if ($currentIcon -ine $wantedIcon) {
-                    $lnk.TargetPath = $data.FirefoxExe
-                    $lnk.Arguments = "-P `"$($data.ProfileName)`" --no-remote"
-                    $lnk.IconLocation = "$($data.IconPath),0"
-                    $lnk.WorkingDirectory = $data.FirefoxDir
-                    $lnk.Save()
+                if (Test-Path $shortcutPath) {
+                    $shell = New-Object -ComObject WScript.Shell
+                    $lnk = $shell.CreateShortcut($shortcutPath)
+                    # Correct only when the icon is the configured path; a stale firebatpro path is repaired.
+                    $currentIcon = ($lnk.IconLocation -replace ',\s*-?\d+\s*$', '').Trim().Trim('"')
+                    $wantedIcon = ($data.IconPath -replace ',\s*-?\d+\s*$', '').Trim().Trim('"')
+                    if ($currentIcon -ine $wantedIcon) {
+                        $lnk.TargetPath = $data.FirefoxExe
+                        $lnk.Arguments = "-P `"$($data.ProfileName)`" --no-remote"
+                        $lnk.IconLocation = "$($data.IconPath),0"
+                        $lnk.WorkingDirectory = $data.FirefoxDir
+                        $lnk.Save()
+                    }
                 }
+            } catch {
+                try {
+                    if (Get-Command Write-Log -ErrorAction SilentlyContinue) {
+                        Write-Log "Watcher could not update $shortcutPath : $($_.Exception.Message)" -Level ERROR
+                    }
+                } catch { }
             }
         }
 
